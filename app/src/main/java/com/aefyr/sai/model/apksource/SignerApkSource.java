@@ -1,15 +1,12 @@
 package com.aefyr.sai.model.apksource;
 
 import android.content.Context;
-
 import androidx.annotation.Nullable;
-
 import com.aefyr.sai.signing.SaiApkSigner;
 import com.aefyr.sai.signing.SigningKeyManager;
 import com.aefyr.sai.signing.SigningSchemes;
 import com.aefyr.sai.utils.IOUtils;
 import com.aefyr.sai.utils.PreferencesHelper;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -22,14 +19,11 @@ import java.io.OutputStream;
  * staged to a file first.
  */
 public class SignerApkSource implements ApkSource {
-
     private final ApkSource mWrappedApkSource;
     private final Context mContext;
-
     private SaiApkSigner mSigner;
     private SigningSchemes mSchemes;
     private File mTempDir;
-
     private File mCurrentSignedApkFile;
     private int mApkIndex;
 
@@ -40,36 +34,30 @@ public class SignerApkSource implements ApkSource {
 
     @Override
     public boolean nextApk() throws Exception {
+        deleteCurrentSignedApk();
         if (!mWrappedApkSource.nextApk())
             return false;
-
         if (mSigner == null) {
             mSigner = new SaiApkSigner(SigningKeyManager.getInstance().getOrCreate());
             mSchemes = PreferencesHelper.getInstance(mContext).getSigningSchemes();
             createTempDir();
         }
-
-        // A previous APK is dropped before the next one is written, so two entries sharing a name
-        // cannot make the new file delete itself.
-        deleteCurrentSignedApk();
-
         int index = mApkIndex++;
         File unsigned = new File(mTempDir, index + "-unsigned.apk");
-        try (InputStream in = mWrappedApkSource.openApkInputStream();
-             OutputStream out = IOUtils.buffer(new FileOutputStream(unsigned))) {
-            IOUtils.copyStream(in, out);
-        }
-
         File signed = new File(mTempDir, index + "-signed.apk");
         try {
+            try (InputStream in = mWrappedApkSource.openApkInputStream();
+                 OutputStream out = IOUtils.buffer(new FileOutputStream(unsigned))) {
+                IOUtils.copyStream(in, out);
+            }
             mSigner.sign(unsigned, signed, mSchemes);
+            mCurrentSignedApkFile = signed;
+            return true;
         } finally {
-            //noinspection ResultOfMethodCallIgnored
             unsigned.delete();
+            if (mCurrentSignedApkFile != signed)
+                signed.delete();
         }
-
-        mCurrentSignedApkFile = signed;
-        return true;
     }
 
     @Override
@@ -89,7 +77,7 @@ public class SignerApkSource implements ApkSource {
 
     @Override
     public String getApkLocalPath() throws Exception {
-        return mWrappedApkSource.getApkLocalPath();
+        return mCurrentSignedApkFile != null ? mCurrentSignedApkFile.getAbsolutePath() : null;
     }
 
     @Nullable
@@ -100,15 +88,16 @@ public class SignerApkSource implements ApkSource {
 
     @Override
     public void close() throws Exception {
-        if (mTempDir != null)
-            IOUtils.deleteRecursively(mTempDir);
-
-        mWrappedApkSource.close();
+        try {
+            if (mTempDir != null)
+                IOUtils.deleteRecursively(mTempDir);
+        } finally {
+            mWrappedApkSource.close();
+        }
     }
 
     private void deleteCurrentSignedApk() {
         if (mCurrentSignedApkFile != null) {
-            //noinspection ResultOfMethodCallIgnored
             mCurrentSignedApkFile.delete();
             mCurrentSignedApkFile = null;
         }

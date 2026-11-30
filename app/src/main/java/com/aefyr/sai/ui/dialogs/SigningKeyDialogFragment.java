@@ -1,5 +1,6 @@
 package com.aefyr.sai.ui.dialogs;
 
+import android.content.ContentResolver;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,30 +12,25 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
-
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
-
 import com.aefyr.sai.R;
 import com.aefyr.sai.signing.SigningKey;
 import com.aefyr.sai.signing.SigningKeyManager;
 import com.aefyr.sai.ui.dialogs.base.BaseBottomSheetDialogFragment;
-import com.aefyr.sai.utils.IOUtils;
 import com.aefyr.sai.utils.Utils;
 import com.google.android.material.textfield.TextInputEditText;
-
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
-
     private static final String TAG = "SigningKeyDialog";
-
     public interface OnSigningKeyChangedListener {
         void onSigningKeyChanged();
     }
@@ -42,32 +38,35 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
     /** RSA-2048 generation and keystore parsing are slow enough to stutter the UI thread. */
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
     private final Handler mHandler = new Handler(Looper.getMainLooper());
-
     private TextView mFingerprint;
     private TextInputEditText mPassword;
     private View mContent;
-
     private ActivityResultLauncher<String[]> mPickFiles;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         mPickFiles = registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
-            if (uris == null || uris.isEmpty())
+            if (uris == null || uris.isEmpty() || mPassword == null)
                 return;
-
-            List<byte[]> files = new ArrayList<>(uris.size());
-            for (Uri uri : uris) {
-                byte[] bytes = read(uri);
-                if (bytes == null)
-                    return;
-
-                files.add(bytes);
+            if (uris.size() > 2) {
+                showError(new IllegalArgumentException("Select either a keystore, or a key and a certificate"));
+                return;
             }
-
+            ContentResolver resolver = requireContext().getContentResolver();
             char[] password = password();
-            runInBackground(() -> SigningKeyManager.getInstance().importFrom(files, password));
+            runInBackground(() -> {
+                List<byte[]> files = new ArrayList<>(uris.size());
+                try {
+                    for (Uri uri : uris)
+                        files.add(read(resolver, uri));
+                    SigningKeyManager.getInstance().importFrom(files, password);
+                } finally {
+                    Arrays.fill(password, '\0');
+                    for (byte[] file : files)
+                        Arrays.fill(file, (byte) 0);
+                }
+            });
         });
     }
 
@@ -80,24 +79,15 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
     @Override
     protected void onContentViewCreated(View view, @Nullable Bundle savedInstanceState) {
         super.onContentViewCreated(view, savedInstanceState);
-
         setTitle(R.string.settings_main_signing_key);
-
         mContent = view;
         mFingerprint = view.findViewById(R.id.tv_signing_key_fingerprint);
         mPassword = view.findViewById(R.id.et_signing_key_password);
-
         updateFingerprint();
-
-        view.findViewById(R.id.button_signing_key_import)
-                .setOnClickListener(v -> mPickFiles.launch(new String[]{"*/*"}));
-
-        view.findViewById(R.id.button_signing_key_regenerate).setOnClickListener(v ->
-                runInBackground(() -> SigningKeyManager.getInstance().generate()));
-
+        view.findViewById(R.id.button_signing_key_import).setOnClickListener(v -> mPickFiles.launch(new String[]{"*/*"}));
+        view.findViewById(R.id.button_signing_key_regenerate).setOnClickListener(v -> runInBackground(() -> SigningKeyManager.getInstance().generate()));
         getPositiveButton().setVisibility(View.GONE);
         getNegativeButton().setOnClickListener(v -> dismiss());
-
         revealBottomSheet();
     }
 
@@ -107,7 +97,6 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
 
     private void runInBackground(KeyOperation operation) {
         setBusy(true);
-
         mExecutor.execute(() -> {
             Exception error = null;
             try {
@@ -115,19 +104,15 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
             } catch (Exception e) {
                 error = e;
             }
-
             final Exception finalError = error;
             mHandler.post(() -> {
-                if (!isAdded())
+                if (!isAdded() || mContent == null)
                     return;
-
                 setBusy(false);
-
                 if (finalError != null) {
                     showError(finalError);
                     return;
                 }
-
                 Toast.makeText(requireContext(), R.string.signing_key_updated, Toast.LENGTH_SHORT).show();
                 updateFingerprint();
                 notifyChanged();
@@ -138,7 +123,6 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
     private void setBusy(boolean busy) {
         if (mContent == null)
             return;
-
         mContent.findViewById(R.id.button_signing_key_import).setEnabled(!busy);
         mContent.findViewById(R.id.button_signing_key_regenerate).setEnabled(!busy);
     }
@@ -148,21 +132,19 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
         return (typed == null ? "" : typed.toString()).toCharArray();
     }
 
-    @Nullable
-    private byte[] read(@Nullable Uri uri) {
-        if (uri == null)
-            return null;
-
-        try (InputStream in = requireContext().getContentResolver().openInputStream(uri)) {
+    private static byte[] read(ContentResolver resolver, Uri uri) throws Exception {
+        try (InputStream in = resolver.openInputStream(uri)) {
             if (in == null)
                 throw new IllegalStateException("Unable to open the selected file");
-
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            IOUtils.copyStream(in, out);
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                if (out.size() + read > SigningKeyManager.MAX_KEY_FILE_SIZE)
+                    throw new IllegalArgumentException("Signing key file is too large");
+                out.write(buffer, 0, read);
+            }
             return out.toByteArray();
-        } catch (Exception e) {
-            showError(e);
-            return null;
         }
     }
 
@@ -183,12 +165,19 @@ public class SigningKeyDialogFragment extends BaseBottomSheetDialogFragment {
 
     private void showError(Exception e) {
         Log.w(TAG, "Signing key operation failed", e);
-
         String message = e.getLocalizedMessage();
         if (TextUtils.isEmpty(message))
             message = e.getClass().getSimpleName();
+        if (mFingerprint != null)
+            mFingerprint.setText(getString(R.string.signing_key_error, message));
+    }
 
-        mFingerprint.setText(getString(R.string.signing_key_error, message));
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        mContent = null;
+        mFingerprint = null;
+        mPassword = null;
     }
 
     @Override
