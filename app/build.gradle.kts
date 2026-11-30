@@ -10,8 +10,8 @@ android {
         applicationId = "com.aefyr.sai"
         minSdk = 24
         targetSdk = 37
-        versionCode = 67
-        versionName = "5.2"
+        versionCode = 68
+        versionName = "5.3"
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments += mapOf(
