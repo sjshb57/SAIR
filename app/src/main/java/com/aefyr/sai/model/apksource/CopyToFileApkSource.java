@@ -93,11 +93,11 @@ public class CopyToFileApkSource implements ApkSource {
         return mWrappedApkSource.getAppName();
     }
 
-    private File createTempDir() {
+    private File createTempDir() throws java.io.IOException {
         File tempDir = new File(mContext.getFilesDir(), "CopyToFileApkSource");
-        tempDir = new File(tempDir, String.valueOf(System.currentTimeMillis()));
-        //noinspection ResultOfMethodCallIgnored
-        tempDir.mkdirs();
+        tempDir = new File(tempDir, java.util.UUID.randomUUID().toString());
+        if (!tempDir.mkdirs())
+            throw new java.io.IOException("Unable to create APK staging directory");
         return tempDir;
     }
 }

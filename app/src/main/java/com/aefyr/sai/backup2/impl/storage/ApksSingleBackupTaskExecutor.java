@@ -180,6 +180,7 @@ public class ApksSingleBackupTaskExecutor extends SingleBackupTaskExecutor {
             byte[] buf = new byte[BUFFER_SIZE];
             int read;
             while ((read = apkInputStream.read(buf)) > 0) {
+                ensureNotCancelled();
                 outputStream.write(buf, 0, read);
                 currentProgress += read;
                 notifyProgressChanged(currentProgress, maxProgress);

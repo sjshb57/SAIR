@@ -166,9 +166,14 @@ public abstract class ShellSaiPackageInstaller extends BaseSaiPackageInstaller {
                 }
             }
 
+            mBroadcastPackageName.set(null);
             mAwaitingBroadcast.set(true);
-            Shell.Result installationResult = getShell().exec(new Shell.Command("pm", "install-commit", String.valueOf(androidSessionId)));
-            mAwaitingBroadcast.set(false);
+            Shell.Result installationResult;
+            try {
+                installationResult = getShell().exec(new Shell.Command("pm", "install-commit", String.valueOf(androidSessionId)));
+            } finally {
+                mAwaitingBroadcast.set(false);
+            }
 
             if (!installationResult.isSuccessful()) {
                 String shortError = getContext().getString(R.string.installer_error_shell, getInstallerName(),
@@ -182,9 +187,10 @@ public abstract class ShellSaiPackageInstaller extends BaseSaiPackageInstaller {
 
             // pm reports neither success details nor the installed package, so the exit code
             // decides the outcome and the resolved meta supplies the name.
-            String installedPackage = mBroadcastPackageName.getAndSet(null);
+            String broadcastPackage = mBroadcastPackageName.getAndSet(null);
+            String installedPackage = params.packageName();
             if (installedPackage == null)
-                installedPackage = params.packageName();
+                installedPackage = broadcastPackage;
 
             SaiPiSessionState.Builder success = new SaiPiSessionState.Builder(sessionId, SaiPiSessionStatus.INSTALLATION_SUCCEED)
                     .appTempName(appTempName);
@@ -205,6 +211,9 @@ public abstract class ShellSaiPackageInstaller extends BaseSaiPackageInstaller {
                             getContext().getString(R.string.installer_error_shell, getInstallerName(),
                                     getSessionInfo(params.apkSource()) + "\n\n" + Utils.throwableToString(e)))
                     .build());
+        } finally {
+            mAwaitingBroadcast.set(false);
+            mBroadcastPackageName.set(null);
         }
     }
 
@@ -338,6 +347,9 @@ public abstract class ShellSaiPackageInstaller extends BaseSaiPackageInstaller {
         try (InputStream in = apkSource.openApkInputStream();
              OutputStream out = IOUtils.buffer(new FileOutputStream(staged))) {
             IOUtils.copyStream(in, out);
+        } catch (Exception e) {
+            staged.delete();
+            throw e;
         }
         return staged;
     }

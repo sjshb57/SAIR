@@ -117,6 +117,9 @@ public class ApkSourceBuilder {
             throw new IllegalStateException("No source set");
         }
 
+        if (mFilteredApks != null)
+            apkSource = new FilterApkSource(apkSource, mFilteredApks, mBlacklist);
+
         if (mSigningEnabled)
             apkSource = new SignerApkSource(mContext, apkSource);
 
@@ -124,9 +127,6 @@ public class ApkSourceBuilder {
         if (mZipExtractionEnabled && sourceIsZip && !mSigningEnabled) {
             apkSource = new CopyToFileApkSource(mContext, apkSource);
         }
-
-        if (mFilteredApks != null)
-            apkSource = new FilterApkSource(apkSource, mFilteredApks, mBlacklist);
 
         return apkSource;
     }

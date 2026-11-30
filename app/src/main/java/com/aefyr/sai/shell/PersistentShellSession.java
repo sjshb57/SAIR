@@ -168,12 +168,12 @@ class PersistentShellSession {
     }
 
     synchronized void close() {
+        if (mProcess != null)
+            mProcess.destroy();
+
         IOUtils.closeSilently(mIn);
         IOUtils.closeSilently(mOut);
         IOUtils.closeSilently(mErr);
-
-        if (mProcess != null)
-            mProcess.destroy();
 
         if (mErrPump != null)
             mErrPump.interrupt();

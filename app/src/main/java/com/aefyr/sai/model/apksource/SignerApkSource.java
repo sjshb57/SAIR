@@ -77,7 +77,7 @@ public class SignerApkSource implements ApkSource {
 
     @Override
     public String getApkLocalPath() throws Exception {
-        return mCurrentSignedApkFile != null ? mCurrentSignedApkFile.getAbsolutePath() : null;
+        return mWrappedApkSource.getApkLocalPath();
     }
 
     @Nullable

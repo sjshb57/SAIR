@@ -79,13 +79,13 @@ public class SuShell implements Shell {
         StringBuilder stdOutSb = new StringBuilder();
         StringBuilder stdErrSb = new StringBuilder();
 
-        try {
+        try (InputStream inputStream = inputPipe) {
             Process process = Runtime.getRuntime().exec(new String[]{"su", "-c", command.toString()});
 
             Thread stdOutD = IOUtils.writeStreamToStringBuilder(stdOutSb, process.getInputStream());
             Thread stdErrD = IOUtils.writeStreamToStringBuilder(stdErrSb, process.getErrorStream());
 
-            try (OutputStream outputStream = process.getOutputStream(); InputStream inputStream = inputPipe) {
+            try (OutputStream outputStream = process.getOutputStream()) {
                 IOUtils.copyStream(inputStream, outputStream);
             } catch (Exception e) {
                 stdOutD.interrupt();
