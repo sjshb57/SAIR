@@ -164,13 +164,19 @@ public abstract class ApksBackupStorage extends BaseBackupStorage {
             }
         }
 
-        try (ZipInputStream zipInputStream = new ZipInputStream(openFileInputStream(cachedIconFileAndBackupUri.second))) {
+        ZipInputStream zipInputStream = new ZipInputStream(openFileInputStream(cachedIconFileAndBackupUri.second));
+        boolean found = false;
+        try {
             ZipEntry zipEntry;
             while ((zipEntry = zipInputStream.getNextEntry()) != null) {
                 if (zipEntry.getName().equals(SaiExportedAppMeta.ICON_FILE) || zipEntry.getName().equals(SaiExportedAppMeta2.ICON_FILE)) {
+                    found = true;
                     return zipInputStream;
                 }
             }
+        } finally {
+            if (!found)
+                IOUtils.closeSilently(zipInputStream);
         }
 
         throw new IOException("Icon gone for icon uri " + iconUri);
@@ -289,11 +295,13 @@ public abstract class ApksBackupStorage extends BaseBackupStorage {
 
             @Override
             public void onCancelled() {
+                removeTaskExecutor(taskToken);
                 notifyBackupTaskStatusChanged(BackupTaskStatus.cancelled(taskToken, config));
             }
 
             @Override
             public void onSuccess(@Nullable Backup backup) {
+                removeTaskExecutor(taskToken);
                 notifyBackupTaskStatusChanged(BackupTaskStatus.succeeded(taskToken, config, backup));
 
                 if (!config.exportMode()) {
@@ -303,6 +311,7 @@ public abstract class ApksBackupStorage extends BaseBackupStorage {
 
             @Override
             public void onError(Exception e) {
+                removeTaskExecutor(taskToken);
                 Log.w(TAG, String.format("Unable to export %s, task token is %s", config.packageMeta().packageName, taskToken), e);
                 notifyBackupTaskStatusChanged(BackupTaskStatus.failed(taskToken, config, e));
             }
@@ -344,16 +353,19 @@ public abstract class ApksBackupStorage extends BaseBackupStorage {
 
             @Override
             public void onCancelled(List<SingleBackupTaskConfig> cancelledBackups) {
+                removeTaskExecutor(taskToken);
                 notifyBatchBackupTaskStatusChanged(BatchBackupTaskStatus.cancelled(taskToken, mSucceededBackups, mFailedBackups, cancelledBackups));
             }
 
             @Override
             public void onSuccess() {
+                removeTaskExecutor(taskToken);
                 notifyBatchBackupTaskStatusChanged(BatchBackupTaskStatus.succeeded(taskToken, mSucceededBackups, mFailedBackups));
             }
 
             @Override
             public void onError(Exception e, List<SingleBackupTaskConfig> remainingBackups) {
+                removeTaskExecutor(taskToken);
                 notifyBatchBackupTaskStatusChanged(BatchBackupTaskStatus.failed(taskToken, mSucceededBackups, mFailedBackups, remainingBackups, e));
             }
         }, mTaskProgressHandler);
@@ -362,6 +374,12 @@ public abstract class ApksBackupStorage extends BaseBackupStorage {
         }
         notifyBatchBackupTaskStatusChanged(BatchBackupTaskStatus.queued(taskToken));
         taskExecutor.execute();
+    }
+
+    private void removeTaskExecutor(String taskToken) {
+        synchronized (mTaskExecutors) {
+            mTaskExecutors.remove(taskToken);
+        }
     }
 
     @Override

@@ -212,7 +212,7 @@ public class BruteAppMetaExtractor implements AppMetaExtractor {
 
     private File getCacheDir() {
         File cacheDir = new File(mContext.getCacheDir(), "BruteAppMetaExtractor.CachedMeta");
-        if (!cacheDir.exists() && !cacheDir.mkdir())
+        if (!cacheDir.isDirectory() && !cacheDir.mkdirs() && !cacheDir.isDirectory())
             throw new RuntimeException("Unable to create cache dir");
 
         return cacheDir;
@@ -248,11 +248,11 @@ public class BruteAppMetaExtractor implements AppMetaExtractor {
                 if (splitFile == null)
                     continue;
 
+                splitFiles.add(splitFile);
                 try (InputStream in = apkSourceFile.openEntryInputStream(entry);
                      OutputStream out = IOUtils.buffer(new FileOutputStream(splitFile))) {
                     IOUtils.copyStream(in, out);
                 }
-                splitFiles.add(splitFile);
             }
 
             if (splitFiles.isEmpty())
